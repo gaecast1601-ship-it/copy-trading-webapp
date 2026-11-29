@@ -437,13 +437,16 @@ details.policy ul{padding-left:18px;margin:4px 0}
   </section>
 
   <section class="card hidden" id="limitcard">
-    <h2 class="cardtitle"><svg class="i" viewBox="0 0 24 24"><path d="M12 3v18M5 8l7-5 7 5M5 16l7 5 7-5"/></svg>Limites du jour</h2>
+    <h2 class="cardtitle"><svg class="i" viewBox="0 0 24 24"><path d="M12 3v18M5 8l7-5 7 5M5 16l7 5 7-5"/></svg>Limites de perte et de gain</h2>
     <p class="hint">Dès que le résultat du jour (trades fermés + positions en cours) atteint une limite, toutes les positions du bot sont fermées (le gain est gardé, la perte est arrêtée) et plus aucun trade n'est copié jusqu'à 00h01 (heure de Paris). Montants dans la devise de ton compte. Laisse vide pour ne pas avoir de limite.</p>
     <div id="limitState"></div>
     <label for="limGain">Gain max du jour</label>
     <input id="limGain" inputmode="decimal" placeholder="ex : 500 (aucune limite)">
     <label for="limLoss">Perte max du jour</label>
     <input id="limLoss" inputmode="decimal" placeholder="ex : 200 (aucune limite)">
+    <label for="limTrade">Perte max par trade</label>
+    <input id="limTrade" inputmode="decimal" placeholder="ex : 150 (aucune limite)">
+    <p class="hint" style="margin-top:6px">Si un trade (toutes ses positions TP1, TP2…) descend à cette perte, il est fermé tout de suite. Les trades suivants continuent d'être copiés.</p>
     <div class="btnrow"><button class="btn sm" id="saveLimits">Enregistrer</button></div>
   </section>
 
@@ -548,7 +551,6 @@ details.policy ul{padding-left:18px;margin:4px 0}
         <option value="pending">En attente</option>
         <option value="active">Actifs</option>
         <option value="revoked">Révoqués</option>
-        <option value="mine" id="filterMine" hidden disabled>Mes clients uniquement</option>
       </select>
     </div>
     <div id="groupHead"></div>
@@ -1071,11 +1073,13 @@ function renderLimits() {
   const st = lotData.settings || {};
   $("limGain").value = st.daily_max_gain ?? "";
   $("limLoss").value = st.daily_max_loss ?? "";
+  $("limTrade").value = st.trade_max_loss ?? "";
   const blk = lotData.stats && lotData.stats.limit_block;
   $("limitState").replaceChildren(blk ? el("p", {class: "hint", style: "color:var(--bad, #e5534b)", text: `🛑 Limite du jour atteinte (${blk.reason}) : plus aucun trade copié jusqu'à 00h01.`}) : "");
 }
 $("saveLimits").addEventListener("click", async ev => {
-  const g = $("limGain").value.trim(), l = $("limLoss").value.trim();
+  const g = $("limGain").value.trim(), l = $("limLoss").value.trim(), t = $("limTrade").value.trim();
+  if (t && !(parseNum(t) > 0)) return toast("Perte max par trade : un montant positif", "bad");
   if (g && !(parseNum(g) > 0)) return toast("Gain max : un montant positif", "bad");
   if (l && !(parseNum(l) > 0)) return toast("Perte max : un montant positif", "bad");
   const btn = ev.currentTarget; spinBtn(btn, true);
@@ -1083,8 +1087,9 @@ $("saveLimits").addEventListener("click", async ev => {
     lotData = await post("/my/settings", {
       ...(g ? {daily_max_gain: parseNum(g)} : {clear_gain: true}),
       ...(l ? {daily_max_loss: parseNum(l)} : {clear_loss: true}),
+      ...(t ? {trade_max_loss: parseNum(t)} : {clear_trade_loss: true}),
     });
-    renderLot(); toast("Limites du jour enregistrées", "good");
+    renderLot(); toast("Limites enregistrées", "good");
   } catch (e) { toast(e.message, "bad"); }
   finally { spinBtn(btn, false, "Enregistrer"); }
 });
@@ -1255,7 +1260,9 @@ function renderAdminList() {
     return;
   }
   if (!list.length) return box.replaceChildren(emptyBox("Aucun administrateur."));
-  box.replaceChildren(...list.map(a => {
+  const mineBtn = el("button", {class: "btn sm", style: "width:100%;margin:10px 0 4px", text: "Voir uniquement mes clients",
+    onclick: () => openGroup(admin.me.telegram_id)});
+  box.replaceChildren(mineBtn, ...list.map(a => {
     const isNone = a.telegram_id === 0;
     const sub = `${a.active} actif(s)` + (a.pending ? ` · ${a.pending} en attente` : "") + ` · ${a.mt5} MT5`;
     return el("button", {class: "adminrow", onclick: () => openGroup(a.telegram_id)},
@@ -1347,14 +1354,19 @@ function renderGroup() {
   const owner = admin.me.is_owner;
   const g = groupData;
   const mine = g.admin_id === admin.me.telegram_id;
-  { const o = $("filterMine"); o.hidden = o.disabled = !g.all_clients; }
-  if (!g.all_clients && $("filter").value === "mine") $("filter").value = "all";
-  $("usersTitle").textContent = g.all_clients ? ($("filter").value === "mine" ? "Mes clients" : "Tous les clients") : !owner || mine ? "Mes clients" : g.admin ? "Clients de " + g.admin.name : "Sans administrateur";
+  if (!g.all_clients) onlyMine = false;
+  $("usersTitle").textContent = g.all_clients ? (onlyMine ? "Mes clients" : "Tous les clients") : !owner || mine ? "Mes clients" : g.admin ? "Clients de " + g.admin.name : "Sans administrateur";
   $("groupBack").classList.toggle("hidden", !owner);
   $("filter").classList.remove("hidden");
   $("search").placeholder = "Nom, @pseudo ou ID";
   const head = $("groupHead");
   head.replaceChildren();
+  if (g.all_clients) {
+    // v17 : bascule bien visible « Tous les clients / Mes clients »
+    const seg = (label, val) => el("button", {class: "btn sm" + (onlyMine === val ? "" : " ghost"), style: "flex:1;margin:0",
+      text: label, onclick: () => { if (onlyMine !== val) { haptic("select"); onlyMine = val; renderGroup(); } }});
+    head.append(el("div", {style: "display:flex;gap:8px;margin-top:10px"}, seg("Tous les clients", false), seg("Mes clients", true)));
+  }
   if (owner && g.admin && !mine) {
     // Fiche de l'administrateur : rôle, ultra-admin, statut, son code.
     head.append(el("div", {class: "grouphead"},
@@ -1513,8 +1525,8 @@ function renderUsers() {
   if (!groupData) return renderAdminList();
   const q = $("search").value.trim().toLowerCase();
   const f = $("filter").value;
-  // v16b : un admin qui voit tous les clients peut n'afficher que les siens
-  const all = f === "mine" ? groupData.users.filter(u => u.referrer_admin_id === admin.me.telegram_id) : groupData.users;
+  // v17 : un admin qui voit tous les clients peut n'afficher que les siens
+  const all = onlyMine && groupData.all_clients ? groupData.users.filter(u => u.referrer_admin_id === admin.me.telegram_id) : groupData.users;
   const counts = {pending: 0, active: 0, mt5: 0};
   all.forEach(u => { if (u.status === "pending") counts.pending++; if (u.status === "active") counts.active++; if (u.mt5 && u.mt5.status === "connected") counts.mt5++; });
   $("userStats").textContent = `${all.length} client(s) · ${counts.active} actif(s) · ${counts.pending} en attente · ${counts.mt5} MT5 connecté(s)`;
@@ -1553,7 +1565,7 @@ function userRow(u) {
   const isMe = u.telegram_id === admin.me.telegram_id;
   const mt5 = u.mt5;
   const mt5Txt = !mt5 ? "MT5 non connecté" : mt5.status === "connected" ? "MT5 connecté" : mt5.status === "error" ? "MT5 en erreur" : "MT5 en connexion";
-  const sub = [roleLabel(u), (st.trades_30d ?? 0) + " trades/30 j", u.status !== "active" ? (LABELS.status[u.status] || u.status) : mt5Txt].join(" · ");
+  const sub = [roleLabel(u), (st.trades_30d ?? 0) + (st.bot_only ? " trades bot/30 j" : " trades/30 j"), u.status !== "active" ? (LABELS.status[u.status] || u.status) : mt5Txt].join(" · ");
   const tags = [];
   if (u.parent_id) tags.push(el("span", {class: "tag", text: "2e compte"}));
   else if (u.role !== "user") tags.push(el("span", {class: "tag", text: u.is_ultra ? "Ultra" : u.role === "super_admin" ? "Propriétaire" : "Admin"}));
@@ -1564,7 +1576,7 @@ function userRow(u) {
       el("div", {class: "uname"}, el("span", {text: (u.full_name || "Sans nom") + (isMe ? " (toi)" : ""), style: "overflow:hidden;text-overflow:ellipsis"}), ...tags),
       el("div", {class: "usub", text: sub})),
     ringGauge(st.win_rate_30d, "Réussite"),
-    el("div", {class: "uval"}, el("b", {class: "num " + pnlClass(pnl), text: pnl === null || pnl === undefined ? "—" : signed(pnl, st.currency)}), el("span", {text: "30 jours"})),
+    el("div", {class: "uval"}, el("b", {class: "num " + pnlClass(pnl), text: pnl === null || pnl === undefined ? "—" : signed(pnl, st.currency)}), el("span", {text: st.bot_only ? "Bot · 30 j" : "30 jours"})),
     el("div", {class: "uchev", text: openRows.has(u.telegram_id) ? "⌄" : "›"}));
   const open = el("div", {class: "uopen" + (openRows.has(u.telegram_id) ? "" : " hidden")});
   if (openRows.has(u.telegram_id)) open.append(userCard(u));
@@ -1576,7 +1588,8 @@ function userRow(u) {
   return [row, open];
 }
 $("search").addEventListener("input", () => { if (!admin) return; if (adminGroup === null) renderAdminList(); else if (groupData) renderUsers(); });
-$("filter").addEventListener("change", () => admin && (groupData ? renderGroup() : renderUsers()));
+let onlyMine = false;
+$("filter").addEventListener("change", () => admin && renderUsers());
 
 function userCard(u) {
   const owner = admin.me.is_owner;
