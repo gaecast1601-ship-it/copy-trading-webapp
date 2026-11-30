@@ -428,7 +428,7 @@ details.policy ul{padding-left:18px;margin:4px 0}
   <section class="card hidden" id="lotcard">
     <h2 class="cardtitle"><svg class="i" viewBox="0 0 24 24"><path d="M4 7h16M4 12h10M4 17h6"/></svg>Taille des positions</h2>
     <p class="hint">Lot ouvert pour chaque TP d'un signal. Exemple : un signal avec 3 TP et un lot de 0.02 ouvre 3 positions de 0.02.</p>
-    <label for="lotTp">Lot par TP (tous les canaux)</label>
+    <label for="lotTp">Lot total par trade (réparti sur les TP)</label>
     <div class="toolbar" style="margin-top:0">
       <input id="lotTp" inputmode="decimal" placeholder="0.01 (par défaut)">
       <button class="btn sm" id="saveLot">Enregistrer</button>
@@ -1015,7 +1015,7 @@ function renderMt5(acc) {
   showForm(false);
   const list = [["Compte", String(acc.login)], ["Serveur", acc.server]];
   if (acc.balance !== null && acc.balance !== undefined) list.push(["Solde", money(acc.balance, acc.currency)]);
-  list.push(["Lot par TP", String(acc.lot_per_tp)]);
+  list.push(["Lot total par trade", String(acc.lot_per_tp)]);
   if (acc.message) list.push(["État", acc.message]);
   rows(info, list);
   if (acc.status === "connected") setBadge($("mt5badge"), "Connecté", "ok");
@@ -1106,7 +1106,7 @@ function renderLot() {
   box.replaceChildren();
   const copied = (lotData.sources || []).filter(s => s.copied);
   if (!copied.length) return;
-  box.append(el("label", {text: "Lot par TP pour un canal précis (facultatif)"}));
+  box.append(el("label", {text: "Lot total par trade pour un canal précis (facultatif)"}));
   for (const src of copied) {
     if (src.lot_mode === "proportional") {
       box.append(el("div", {class: "lotrow"}, el("span", {text: src.name}),
@@ -1130,11 +1130,11 @@ function renderLot() {
 $("saveLot").addEventListener("click", async ev => {
   const v = $("lotTp").value.trim();
   if (v && !(parseNum(v) >= 0.01)) return toast("Lot minimum : 0.01", "bad");
-  if (v && parseNum(v) > 5) return toast("Lot maximum : 5 par TP", "bad");
+  if (v && parseNum(v) > 5) return toast("Lot maximum : 5 par trade", "bad");
   const btn = ev.currentTarget; spinBtn(btn, true);
   try {
     lotData = await post("/my/settings", v ? {lot_per_tp: parseNum(v)} : {clear_lot: true});
-    renderLot(); toast(v ? "Lot enregistré : " + parseNum(v) + " par TP" : "Lot par défaut rétabli", "good");
+    renderLot(); toast(v ? "Lot enregistré : " + parseNum(v) + " au total, réparti sur les TP" : "Lot par défaut rétabli", "good");
   } catch (e) { toast(e.message, "bad"); }
   finally { spinBtn(btn, false, "Enregistrer"); }
 });
