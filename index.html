@@ -1293,7 +1293,22 @@ function renderAdminList() {
   if (!list.length) return box.replaceChildren(emptyBox("Aucun administrateur."));
   const mineBtn = el("button", {class: "btn sm", style: "width:100%;margin:10px 0 4px", text: "Voir uniquement mes clients",
     onclick: () => openGroup(admin.me.telegram_id)});
-  box.replaceChildren(mineBtn, ...list.map(a => {
+  // v25 : les personnes en attente de validation, toutes au même endroit, tout en haut
+  const pendingPeople = (admin.people || []).filter(p => p.status === "pending");
+  const pendingBox = pendingPeople.length ? el("div", {style: "border:1px solid var(--warn, #e0a100);border-radius:14px;padding:10px 12px;margin:10px 0 6px"},
+    el("b", {text: `⏳ ${pendingPeople.length} en attente de validation`}),
+    ...pendingPeople.map(p => {
+      const groupName = p.group ? ((list.find(a => a.telegram_id === p.group) || {}).name || "—") : "Sans code (aucun admin)";
+      return el("button", {class: "adminrow", style: "margin-top:8px", onclick: () => openGroup(p.group || 0, p.telegram_id)},
+        el("div", {class: "who"},
+          el("h3", {text: p.name}),
+          el("div", {class: "muted", text: (p.username ? "@" + p.username + " · " : "") + "ID " + p.telegram_id + " · " + groupName})),
+        badge("À valider", "wait"),
+        icon("chev", "chev"));
+    })) : null;
+  // v25 : « Clients sans code » toujours en premier dans la liste
+  const ordered = [...list].sort((a, b) => (a.telegram_id === 0 ? -1 : 0) - (b.telegram_id === 0 ? -1 : 0));
+  box.replaceChildren(...[pendingBox, mineBtn].filter(Boolean), ...ordered.map(a => {
     const isNone = a.telegram_id === 0;
     const sub = `${a.active} actif(s)` + (a.pending ? ` · ${a.pending} en attente` : "") + ` · ${a.mt5} MT5`;
     return el("button", {class: "adminrow", onclick: () => openGroup(a.telegram_id)},
