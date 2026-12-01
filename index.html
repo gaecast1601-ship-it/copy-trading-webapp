@@ -426,8 +426,17 @@ details.policy ul{padding-left:18px;margin:4px 0}
   </section>
 
   <section class="card hidden" id="lotcard">
+    <!-- v24 : mettre la copie en pause / la reprendre -->
+    <div id="pauseBox" style="border:1px solid var(--line, rgba(255,255,255,.12));border-radius:14px;padding:12px;margin-bottom:14px">
+      <div style="display:flex;align-items:center;gap:10px">
+        <span id="pauseDot" style="width:10px;height:10px;border-radius:50%;flex:none"></span>
+        <b id="pauseTitle" style="flex:1">Copie active</b>
+      </div>
+      <p class="hint" id="pauseHint" style="margin:6px 0 10px"></p>
+      <button class="btn" id="pauseBtn">Mettre la copie en pause</button>
+    </div>
     <h2 class="cardtitle"><svg class="i" viewBox="0 0 24 24"><path d="M4 7h16M4 12h10M4 17h6"/></svg>Taille des positions</h2>
-    <p class="hint">Lot ouvert pour chaque TP d'un signal. Exemple : un signal avec 3 TP et un lot de 0.02 ouvre 3 positions de 0.02.</p>
+    <p class="hint">Lot total d'un trade, réparti entre ses TP. Exemple : 0.03 avec 3 TP ouvre 3 positions de 0.01 ; avec 2 TP, 2 positions de 0.01. Si le lot est trop petit pour être partagé, chaque TP prend le lot minimum (0.01).</p>
     <label for="lotTp">Lot total par trade (réparti sur les TP)</label>
     <div class="toolbar" style="margin-top:0">
       <input id="lotTp" inputmode="decimal" placeholder="0.01 (par défaut)">
@@ -1094,8 +1103,30 @@ $("saveLimits").addEventListener("click", async ev => {
   finally { spinBtn(btn, false, "Enregistrer"); }
 });
 
+function renderPause() {
+  const paused = !!((lotData && lotData.settings) || {}).paused;
+  $("pauseDot").style.background = paused ? "#e0a100" : "#2ecc71";
+  $("pauseTitle").textContent = paused ? "Copie en pause" : "Copie active";
+  $("pauseHint").textContent = paused
+    ? "Aucun nouveau signal n'est copié. Tes positions déjà ouvertes continuent d'être gérées (TP, SL, BE)."
+    : "Les signaux des canaux que tu suis sont copiés automatiquement sur ton compte MT5.";
+  $("pauseBtn").textContent = paused ? "Reprendre la copie" : "Mettre la copie en pause";
+  $("pauseBtn").className = paused ? "btn" : "btn ghost";
+}
+$("pauseBtn").addEventListener("click", async () => {
+  const paused = !!((lotData && lotData.settings) || {}).paused;
+  haptic("light");
+  const btn = $("pauseBtn"); spinBtn(btn, true, paused ? "Reprise…" : "Mise en pause…");
+  try {
+    lotData = await post("/my/settings", {paused: !paused});
+    renderLot();
+    toast(paused ? "Copie reprise : les prochains signaux seront copiés" : "Copie en pause : plus aucun nouveau signal copié", "good");
+  } catch (e) { toast(e.message, "bad"); renderPause(); }
+});
+
 function renderLot() {
   $("lotcard").classList.remove("hidden");
+  renderPause();
   renderLimits();
   const st = lotData.settings || {};
   const def = (lotData.mt5 && lotData.mt5.lot_per_tp) || 0.01;
