@@ -404,19 +404,27 @@ details.policy ul{padding-left:18px;margin:4px 0}
 
   <section class="card hidden" id="mt5card">
     <div class="cardhead">
-      <h2 class="cardtitle"><svg class="i" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h13v4"/><path d="M3 7v11a2 2 0 0 0 2 2h15V9H5a2 2 0 0 1-2-2z"/><circle cx="16" cy="14.5" r="1"/></svg>Compte MT5</h2>
+      <h2 class="cardtitle"><svg class="i" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h13v4"/><path d="M3 7v11a2 2 0 0 0 2 2h15V9H5a2 2 0 0 1-2-2z"/><circle cx="16" cy="14.5" r="1"/></svg>Compte de trading</h2>
       <span class="status" id="mt5badge">—</span>
     </div>
     <div id="mt5info" class="rows"></div>
     <form id="mt5form" class="hidden" autocomplete="off">
-      <p>Connecte ton compte MT5 pour que les signaux soient copiés automatiquement. Tu n'as rien à installer.</p>
-      <label for="login">Numéro de compte</label>
+      <p>Connecte ton compte de trading pour que les signaux soient copiés automatiquement. Tu n'as rien à installer.</p>
+      <div class="seg" id="platformSeg">
+        <button type="button" data-platform="mt5" class="active">MetaTrader 5</button>
+        <button type="button" data-platform="tradelocker">TradeLocker</button>
+      </div>
+      <div id="tlEmailBox" class="hidden">
+        <label for="tlemail">E-mail TradeLocker</label>
+        <input id="tlemail" type="email" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="ex. moi@gmail.com">
+      </div>
+      <label for="login" id="loginLabel">Numéro de compte</label>
       <input id="login" inputmode="numeric" pattern="[0-9]+" required placeholder="ex. 12345678">
-      <label for="password">Mot de passe de trading</label>
+      <label for="password" id="passwordLabel">Mot de passe de trading</label>
       <input id="password" type="password" required autocapitalize="off" autocorrect="off" spellcheck="false">
       <label for="server">Serveur</label>
       <input id="server" required placeholder="ex. VantageMarkets-Demo" autocapitalize="off" autocorrect="off" spellcheck="false">
-      <p class="hint">Le serveur est indiqué dans le mail de ton courtier ou dans MT5 (Fichier &gt; Se connecter au compte de trading). Le mot de passe est chiffré et n'est jamais affiché. Le compte doit être en mode Hedging.</p>
+      <p class="hint" id="mt5hint">Le serveur est indiqué dans le mail de ton courtier ou dans MT5 (Fichier &gt; Se connecter au compte de trading). Le mot de passe est chiffré et n'est jamais affiché. Le compte doit être en mode Hedging.</p>
       <button class="btn" type="submit" id="mt5submit">Connecter mon compte</button>
     </form>
     <div class="btnrow">
@@ -560,6 +568,8 @@ details.policy ul{padding-left:18px;margin:4px 0}
         <option value="pending">En attente</option>
         <option value="active">Actifs</option>
         <option value="revoked">Révoqués</option>
+        <option value="banned">Bannis</option>
+        <option value="deleted">Supprimés</option>
       </select>
     </div>
     <div id="groupHead"></div>
@@ -672,9 +682,9 @@ const BOT_LINK = "https://t.me/AscendCopyBot";
 
 const LABELS = {
   role: {super_admin: "Propriétaire", ultra: "Ultra-admin", admin: "Administrateur", user: "Client"},
-  status: {pending: "En attente", active: "Actif", revoked: "Révoqué"}
+  status: {pending: "En attente", active: "Actif", revoked: "Révoqué", banned: "Banni", deleted: "Supprimé"}
 };
-const STATUS_CLASS = {pending: "wait", active: "ok", revoked: "err"};
+const STATUS_CLASS = {pending: "wait", active: "ok", revoked: "err", banned: "err", deleted: ""};
 
 const tg = window.Telegram && window.Telegram.WebApp;
 const $ = id => document.getElementById(id);
@@ -1022,7 +1032,10 @@ function renderMt5(acc) {
     return;
   }
   showForm(false);
-  const list = [["Compte", String(acc.login)], ["Serveur", acc.server]];
+  const tlAcc = acc.platform === "tradelocker";
+  const list = [["Plateforme", tlAcc ? "TradeLocker" : "MetaTrader 5"]];
+  if (tlAcc && acc.email) list.push(["E-mail", acc.email]);
+  list.push(["Compte", tlAcc && !acc.login ? "Premier compte" : String(acc.login)], ["Serveur", acc.server]);
   if (acc.balance !== null && acc.balance !== undefined) list.push(["Solde", money(acc.balance, acc.currency)]);
   list.push(["Lot total par trade", String(acc.lot_per_tp)]);
   if (acc.message) list.push(["État", acc.message]);
@@ -1047,19 +1060,42 @@ async function loadMyTrades() {
   tradesTimer = setTimeout(loadMyTrades, 60000);
 }
 
+// v31 : choix de la plateforme (MT5 ou TradeLocker pour les prop firms)
+let platform = "mt5";
+const HINTS = {
+  mt5: "Le serveur est indiqué dans le mail de ton courtier ou dans MT5 (Fichier > Se connecter au compte de trading). Le mot de passe est chiffré et n'est jamais affiché. Le compte doit être en mode Hedging.",
+  tradelocker: "Mêmes identifiants que pour te connecter à TradeLocker : ton e-mail, ton mot de passe et le serveur de ta prop firm (affiché sur la page de connexion de TradeLocker). Numéro de compte : facultatif si tu n'as qu'un seul compte. Le mot de passe est chiffré et n'est jamais affiché.",
+};
+function setPlatform(p) {
+  platform = p === "tradelocker" ? "tradelocker" : "mt5";
+  const tl = platform === "tradelocker";
+  document.querySelectorAll("#platformSeg button").forEach(x => x.classList.toggle("active", x.dataset.platform === platform));
+  $("tlEmailBox").classList.toggle("hidden", !tl);
+  $("tlemail").required = tl;
+  $("login").required = !tl;
+  $("loginLabel").textContent = tl ? "Numéro de compte (facultatif)" : "Numéro de compte";
+  $("passwordLabel").textContent = tl ? "Mot de passe TradeLocker" : "Mot de passe de trading";
+  $("server").placeholder = tl ? "ex. nom du serveur de ta prop firm" : "ex. VantageMarkets-Demo";
+  $("mt5hint").textContent = HINTS[platform];
+}
+document.querySelectorAll("#platformSeg button").forEach(b => b.addEventListener("click", () => { haptic("light"); setPlatform(b.dataset.platform); }));
+
 $("mt5form").addEventListener("submit", async ev => {
   ev.preventDefault();
   const btn = $("mt5submit");
   btn.disabled = true; btn.replaceChildren(el("span", {class: "spin"}), "Connexion…");
   try {
-    const data = await post("/mt5", {login: Number($("login").value.trim()), password: $("password").value, server: $("server").value.trim()});
+    const tl = platform === "tradelocker";
+    const body = {login: Number($("login").value.trim() || 0), password: $("password").value, server: $("server").value.trim(), platform};
+    if (tl) body.email = $("tlemail").value.trim();
+    const data = await post("/mt5", body);
     $("password").value = "";
     renderMt5(data.account);
-    toast("Compte envoyé : MT5 démarre, patiente quelques secondes.", "good");
+    toast(tl ? "Compte envoyé : connexion à TradeLocker, patiente quelques secondes." : "Compte envoyé : MT5 démarre, patiente quelques secondes.", "good");
   } catch (e) { toast(e.message, "bad"); }
   finally { btn.disabled = false; btn.textContent = "Connecter mon compte"; }
 });
-$("mt5change").addEventListener("click", () => { haptic("light"); clearTimeout(pollTimer); showForm(true); });
+$("mt5change").addEventListener("click", () => { haptic("light"); clearTimeout(pollTimer); setPlatform(mt5acc && mt5acc.platform); showForm(true); });
 $("mt5remove").addEventListener("click", async () => {
   if (!await confirmBox("Déconnecter ce compte MT5 ? La copie des signaux s'arrêtera.")) return;
   try { await api("/mt5", {method: "DELETE"}); renderMt5(null); toast("Compte déconnecté"); } catch (e) { toast(e.message, "bad"); }
@@ -1577,7 +1613,8 @@ function renderUsers() {
   all.forEach(u => { if (u.status === "pending") counts.pending++; if (u.status === "active") counts.active++; if (u.mt5 && u.mt5.status === "connected") counts.mt5++; });
   $("userStats").textContent = `${all.length} client(s) · ${counts.active} actif(s) · ${counts.pending} en attente · ${counts.mt5} MT5 connecté(s)`;
   const list = all.filter(u => {
-    if (["pending", "active", "revoked"].includes(f) && u.status !== f) return false;
+    if (["pending", "active", "revoked", "banned", "deleted"].includes(f) && u.status !== f) return false;
+    if (f !== "deleted" && u.status === "deleted") return false;   // v26 : les supprimés n'apparaissent que dans le filtre « Supprimés »
     if (!q) return true;
     return [u.full_name, u.username, String(u.telegram_id)].some(x => x && String(x).toLowerCase().includes(q));
   });
@@ -1661,7 +1698,13 @@ function userCard(u) {
   if (u.stats) card.append(statsBlock(u.stats));
 
   const grid = el("div", {class: "grid"});
-  if (!isMe && !locked && (owner || u.role === "user")) grid.append(selectField("Statut", u.status, ["pending", "active", "revoked"], LABELS.status, v => changeStatus(u, v)));
+  if (!isMe && !locked && (owner || u.role === "user")) {
+    if (u.status === "banned" && !owner) {
+      grid.append(el("div", {}, el("label", {text: "Statut"}), el("div", {class: "muted", text: "Banni : seul un ultra-administrateur peut le débannir."})));
+    } else {
+      grid.append(selectField("Statut", u.status, ["pending", "active", "revoked", "banned", "deleted"], LABELS.status, v => changeStatus(u, v)));
+    }
+  }
   if (owner && !isMe && !locked) {
     const roles = admin.me.is_super ? ["user", "admin", "ultra"] : ["user", "admin"];
     grid.append(selectField("Rôle", u.is_ultra ? "ultra" : u.role, roles, LABELS.role, v => changeRole(u, v)));
@@ -1750,6 +1793,8 @@ function selectField(label, value, values, labels, onChange) {
 
 async function changeStatus(u, v) {
   if (v === "revoked" && !await confirmBox(`Révoquer ${u.full_name} ? Son compte MT5 sera déconnecté et la copie arrêtée.`)) return false;
+  if (v === "banned" && !await confirmBox(`Bannir ${u.full_name} ? Son compte MT5 sera déconnecté, il ne pourra plus utiliser l'application, et seul un ultra-administrateur pourra le débannir.`)) return false;
+  if (v === "deleted" && !await confirmBox(`Supprimer ${u.full_name} ? Son compte MT5 sera déconnecté et il n'apparaîtra plus dans la liste. Rien n'est effacé : tu peux le retrouver avec le filtre « Supprimés » et le réactiver.`)) return false;
   await post(`/admin/users/${u.telegram_id}/status`, {status: v});
   toast("Statut enregistré", "good"); await loadAdmin();
 }
