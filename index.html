@@ -543,6 +543,17 @@ svg.i{stroke:url(#ag-gold)}
 #tcard .nv .ib{width:42px;height:42px;border-radius:13px;border:1px solid var(--line-strong);background:rgba(6,5,4,.5);display:grid;place-items:center;cursor:pointer}#tcard .nv .ib svg{width:18px;height:18px;transform:rotate(180deg)}
 #tcard .step{font-size:11.5px;color:var(--faint);margin-left:auto;margin-right:4px}
 
+.hero2 .k3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:16px}
+.hero2 .k3>div{border-radius:16px;padding:12px 10px;text-align:center}
+.hero2 .k3 b{display:block;font-size:22px;font-weight:700;letter-spacing:-.01em}
+.hero2 .k3 p{margin:2px 0 0;font-size:11.5px;color:var(--mute);line-height:1.25}
+.hero2 .k3 small{display:block;margin-top:3px;font-size:10.5px;color:var(--faint)}
+.hero2 .res{margin-top:10px;border-radius:16px;padding:12px 14px}
+.hero2 .res .rh,.hero2 .res .rr{display:grid;grid-template-columns:1fr repeat(var(--nc,1),auto);gap:14px;align-items:center}
+.hero2 .res .rh{font-size:10px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:var(--faint);padding-bottom:8px;border-bottom:1px solid var(--line)}
+.hero2 .res .rh span:not(:first-child),.hero2 .res .rr b{text-align:right;min-width:92px}
+.hero2 .res .rr{padding:9px 0;border-bottom:1px solid var(--line);font-size:14px}.hero2 .res .rr:last-child{border-bottom:0;padding-bottom:2px}
+.hero2 .res .rr span{color:var(--mute)}.hero2 .res .rr b{font-size:15px;font-weight:700;white-space:nowrap}
 .icb.yes svg,.goldbtn svg,.btn:not(.ghost):not(.ghostred) svg,.step.done .ck svg{stroke:#14110c}.icb.no svg{stroke:var(--bad)}
 
 
@@ -954,7 +965,7 @@ svg.i{stroke:url(#ag-gold)}
 // Adresse du tunnel : à mettre à jour à chaque nouveau lancement de cloudflared
 // Adresse de l'API : donnée par le bouton Menu du bot (?api=...), mise à jour à chaque lancement par LANCER_BOT.bat.
 // La valeur écrite ici ne sert que de secours si le bouton n'a pas encore été mis à jour.
-const API_URL = "https://cement-justify-donate-aye.trycloudflare.com";
+const API_URL = "https://adjustments-printing-wanting-concert.z1.trycloudflare.com";
 const BOT_LINK = "https://t.me/AscendCopyBot";
 
 const LABELS = {
@@ -1475,16 +1486,22 @@ $("saveLimits").addEventListener("click", async ev => {
 });
 
 function renderPause() {
-  const paused = !!((lotData && lotData.settings) || {}).paused;
+  const S = (lotData && lotData.settings) || {};
+  const byAdmin = !!S.admin_paused;   // v36
+  const paused = !!S.paused || byAdmin;
   $("pausecard").classList.remove("hidden");
   $("pauseDot").className = "pulse" + (paused ? " off" : "");
-  $("pauseTitle").textContent = paused ? "Copie en pause" : "Copie active";
-  $("pauseHint").textContent = paused
+  $("pauseTitle").textContent = byAdmin ? "Copie mise en pause par ton administrateur" : paused ? "Copie en pause" : "Copie active";
+  $("pauseHint").textContent = byAdmin
+    ? "Aucun nouveau signal n'est copié. Tes positions ouvertes restent gérées jusqu'à leur TP ou leur SL. Seul ton administrateur peut relancer la copie."
+    : paused
     ? "Aucun nouveau signal n'est copié. Tes positions déjà ouvertes continuent d'être gérées."
     : "Les signaux des canaux que tu suis sont copiés automatiquement.";
   $("pauseBtn").classList.toggle("on", !paused); $("pauseBtn").setAttribute("aria-checked", String(!paused));
+  $("pauseBtn").disabled = byAdmin;
 }
 $("pauseBtn").addEventListener("click", async () => {
+  if (((lotData && lotData.settings) || {}).admin_paused) { toast("Ta copie a été mise en pause par ton administrateur : seul lui peut la relancer", "bad"); return; }
   const paused = !!((lotData && lotData.settings) || {}).paused;
   if (!paused && !await confirmBox("Mettre la copie en pause ? Aucun nouveau signal ne sera copié tant que tu ne la relances pas.")) return;
   haptic("light");
@@ -1617,13 +1634,14 @@ async function loadAdmin(full = false) {
   catch (e) { message($("users"), e.message); message($("reqList"), e.message); return; }
   applyAdminBadges();
   $("mycode").textContent = admin.me.code;
-  $("asubAll").classList.toggle("hidden", !admin.me.is_owner);
+  $("asubAll").classList.toggle("hidden", !admin.me.is_owner && !admin.me.group_head);   // v36 : Amin voit tout son groupe
   $("ownerTitle").classList.toggle("hidden", !admin.me.is_owner);
   if (admin.me.is_owner) { renderCopy(admin.copy); if (full) loadSources(); }
   if (full) { loadMyChannels(); loadRulesAdmin(); loadStats(); }
   await loadMyUsers();
   if (asub === "mine" || asub === "all") {
     if ((asub === "mine" || !admin.me.is_owner) && !groupStack.length) adminGroup = admin.me.telegram_id;
+    groupFlat = asub === "all" && !admin.me.is_owner && !!admin.me.group_head && adminGroup === admin.me.telegram_id;
     if (adminGroup === null) renderAdminList(); else await loadGroup();
   }
   refreshSheet();
@@ -1656,7 +1674,7 @@ async function refreshAdmin() {
 
 // ---- sous-onglets : Résumé, Mes clients, Tous, Réglages
 function setAsub(k) {
-  if (k === "all" && !(admin && admin.me.is_owner)) k = "mine";
+  if (k === "all" && !(admin && (admin.me.is_owner || admin.me.group_head))) k = "mine";
   asub = k; haptic("select"); groupStack.length = 0;
   document.querySelectorAll("#asubSeg button").forEach(b => b.classList.toggle("active", b.dataset.asub === k));
   $("asub-sum").classList.toggle("hidden", k !== "sum");
@@ -1664,7 +1682,9 @@ function setAsub(k) {
   $("asub-set").classList.toggle("hidden", k !== "set");
   if (!admin) return;
   if (k === "mine") { adminGroup = admin.me.telegram_id; onlyMine = true; $("search").value = ""; $("filter").value = "all"; loadGroup(); }
-  if (k === "all") { adminGroup = null; onlyMine = false; $("search").value = ""; $("filter").value = "all"; renderAdminList(); }
+  groupFlat = false; adminFilter = "all";
+  if (k === "all" && !admin.me.is_owner) { adminGroup = admin.me.telegram_id; groupFlat = true; onlyMine = false; $("search").value = ""; $("filter").value = "all"; loadGroup(); }   // v36
+  else if (k === "all") { adminGroup = null; onlyMine = false; $("search").value = ""; $("filter").value = "all"; renderAdminList(); }
   window.scrollTo({top: 0, behavior: "smooth"});
 }
 document.querySelectorAll("#asubSeg button").forEach(b => b.addEventListener("click", () => setAsub(b.dataset.asub)));
@@ -1681,13 +1701,21 @@ function renderSummary() {
   const d7 = sumBy(act, "pnl_7d"), d1 = sumBy(act, "pnl_today"), d30 = sumBy(act, "pnl_30d");
   const wr = act.map(u => u.stats && u.stats.win_rate_30d).filter(v => v !== null && v !== undefined);
   const pend = (admin.people || []).filter(p => p.status === "pending");
-  const ring = winRing(pct); ring.style.width = ring.style.height = "72px"; ring.querySelector(".lbl span").textContent = "MT5";
-  const glass = (label, txt, v) => el("div", {class: "glass"}, el("p", {text: label}), el("b", {class: "num " + pnlClass(v), text: txt}));
+  // Résultats : une colonne par devise (on n'additionne jamais des € et des $), chaque chiffre a sa propre couleur
+  const curs = [...new Set([d1, d7, d30].flatMap(o => Object.keys(o)))].sort((a, b) => (a === "EUR" || a === "€" ? -1 : 1));
+  const cell = (o, c) => { const v = o[c]; return el("b", {class: "num " + pnlClass(v || 0), text: v === undefined ? "—" : (v > 0 ? "+" : "") + fmt2(v) + " " + cur(c)}); };
+  const resRow = (label, o) => el("div", {class: "rr"}, el("span", {text: label}), ...curs.map(c => cell(o, c)));
+  const kpi = (n, label, sub) => el("div", {class: "glass"}, el("b", {class: "num", text: n}), el("p", {text: label}), sub ? el("small", {text: sub}) : null);
   $("adminHero").querySelector(".in").replaceChildren(
-    el("div", {class: "date", text: todayLabel() + " · " + act.length + " client" + (act.length > 1 ? "s" : "") + " actif" + (act.length > 1 ? "s" : "")}),
+    el("div", {class: "date", text: todayLabel()}),
     el("h1", {}, admin.me.is_owner ? "Ton " : "Tes ", el("span", {class: "ggrad", text: admin.me.is_owner ? "équipe" : "clients"})),
-    el("div", {class: "bal"}, el("div", {}, el("div", {class: "l", text: "Résultat de tes clients · 7 jours"}), el("div", {class: "v num " + pnlClass(curVal(d7)), text: curTxt(d7)})), ring),
-    el("div", {class: "g3"}, glass("Aujourd'hui", curTxt(d1), curVal(d1)), glass("30 jours", curTxt(d30), curVal(d30)), glass("Réussite", wr.length ? Math.round(wr.reduce((a, b) => a + b, 0) / wr.length) + " %" : "—")),
+    el("div", {class: "k3"},
+      kpi(String(act.length), act.length > 1 ? "clients actifs" : "client actif"),
+      kpi(mt + "/" + act.length, "MT5 connectés", act.length - mt ? (act.length - mt) + " à aider" : "tous connectés"),
+      kpi(wr.length ? Math.round(wr.reduce((a, b) => a + b, 0) / wr.length) + " %" : "—", "réussite moyenne", "30 jours")),
+    el("div", {class: "glass res", style: "--nc:" + Math.max(1, curs.length)},
+      el("div", {class: "rh"}, el("span", {text: "Résultats"}), ...curs.map(c => el("span", {text: "Comptes en " + cur(c)}))),
+      ...(curs.length ? [resRow("Aujourd'hui", d1), resRow("7 jours", d7), resRow("30 jours", d30)] : [el("p", {class: "hint", style: "margin:6px 0 0", text: "Pas encore de trades copiés."})])),
     pend.length
       ? el("button", {class: "glass nextstep", onclick: () => $("reqs").scrollIntoView({behavior: "smooth", block: "start"})}, el("div", {class: "t"}, el("p", {text: "À faire maintenant"}), el("b", {text: pend.length + " demande" + (pend.length > 1 ? "s" : "") + " à valider"}), el("span", {text: pend.map(p => String(p.name).split(" ")[0]).join(", ")})), el("span", {class: "goldbtn"}, icon("chev")))
       : el("div", {class: "glass nextstep"}, el("div", {class: "t"}, el("p", {text: "Tout est à jour", style: "color:var(--ok)"}), el("b", {text: "Aucune demande en attente"}))));
@@ -1897,9 +1925,12 @@ $("statGo").addEventListener("click", () => { haptic("light"); loadStats(); });
 $("refreshPeople").addEventListener("click", () => { haptic("light"); loadAdmin(); });
 
 // ---- un administrateur et ses clients
+// v36 : Amin, onglet « Tous » : tout son groupe d'un coup (ses clients, ses admins et leurs clients)
+let groupFlat = false, adminFilter = "all";
 async function loadGroup() {
   const id = adminGroup;
-  try { const d = await api(`/admin/admins/${id}/clients`); if (id !== adminGroup) return; groupData = d; }
+  const flat = groupFlat && id === admin.me.telegram_id && !groupStack.length;
+  try { const d = await api(`/admin/admins/${id}/clients` + (flat ? "?flat=1" : "")); if (id !== adminGroup) return; groupData = d; groupData._flat = flat; }
   catch (e) {
     if (e.status === 404 && admin.me.is_owner) { adminGroup = null; renderAdminList(); return; }  // ce n'est plus un admin
     message($("users"), e.message); return;
@@ -1912,11 +1943,11 @@ function renderGroup() {
   const g = groupData;
   const mine = g.admin_id === admin.me.telegram_id;
   if (asub === "mine") onlyMine = !!g.all_clients;
-  $("usersTitle").textContent = mine ? (g.group_head ? "Mon groupe" : "Mes clients") : g.admin ? "Clients de " + g.admin.name : "Sans administrateur";
+  $("usersTitle").textContent = g._flat ? "Tous mes élèves" : mine ? (g.group_head ? "Mon groupe" : "Mes clients") : g.admin ? "Clients de " + g.admin.name : "Sans administrateur";
   $("groupBack").classList.toggle("hidden", !groupStack.length);
   $("groupBack").textContent = "‹ Retour";
-  $("admGrid").classList.toggle("hidden", asub !== "all");
-  if (asub === "all") renderAdminGrid();
+  $("admGrid").classList.toggle("hidden", asub !== "all" || !owner);
+  if (asub === "all" && owner) renderAdminGrid();
   $("filterChips").classList.remove("hidden");
   $("search").placeholder = "Nom, @pseudo ou ID";
   const head = $("groupHead");
@@ -1926,6 +1957,15 @@ function renderGroup() {
       el("span", {class: "uava", text: initials(g.admin.full_name || g.admin.name)}),
       el("div", {class: "who"}, el("h3", {text: "Fiche de " + (g.admin.full_name || g.admin.name)}), el("div", {class: "muted", text: roleLabel(g.admin) + (g.admin.code ? " · code " + g.admin.code : "")})),
       icon("chev", "chev")));
+  } else if (g._flat) {   // v36 : filtre par admin
+    const admins = [{id: admin.me.telegram_id, name: "Mes clients directs"}];
+    g.users.filter(u => u.role === "admin" && u.status !== "deleted" && u.telegram_id !== admin.me.telegram_id && !u.parent_id)
+      .forEach(u => admins.push({id: u.telegram_id, name: "Clients de " + (u.full_name || u.username || u.telegram_id)}));
+    if (adminFilter !== "all" && !admins.some(a => String(a.id) === adminFilter)) adminFilter = "all";
+    const sel = el("select", {class: "input", style: "margin-top:8px", onchange: e => { haptic("select"); adminFilter = e.target.value; renderUsers(); }},
+      el("option", {value: "all", text: "Tous les admins"}), ...admins.map(a => el("option", {value: String(a.id), text: a.name})));
+    sel.value = adminFilter;
+    head.append(sel);
   } else if (asub === "all" && !g.admin && owner) {
     head.append(el("p", {class: "hint", text: "Clients qui n'ont pas encore entré de code. Rattache-les à un administrateur depuis leur fiche."}));
   }
@@ -2080,7 +2120,8 @@ function renderUsers() {
   const q = $("search").value.trim().toLowerCase();
   const f = $("filter").value;
   // v17 : un admin qui voit tous les clients peut n'afficher que les siens
-  const all = onlyMine && groupData.all_clients ? groupData.users.filter(u => u.referrer_admin_id === admin.me.telegram_id) : groupData.users;
+  let all = onlyMine && groupData.all_clients ? groupData.users.filter(u => u.referrer_admin_id === admin.me.telegram_id) : groupData.users;
+  if (groupData._flat && adminFilter !== "all") all = all.filter(u => String(u.referrer_admin_id) === adminFilter);   // v36
   const counts = {pending: 0, active: 0, mt5: 0};
   all.forEach(u => { if (u.status === "pending") counts.pending++; if (u.status === "active") counts.active++; if (u.mt5 && u.mt5.status === "connected") counts.mt5++; });
   $("userStats").textContent = `${all.length} client(s) · ${counts.active} actif(s) · ${counts.pending} en attente · ${counts.mt5} MT5 connecté(s)`;
@@ -2124,11 +2165,12 @@ function userRow(u) {
   const isMe = u.telegram_id === admin.me.telegram_id;
   const mt5 = u.mt5;
   const mt5Txt = !mt5 ? "MT5 non connecté" : mt5.status === "connected" ? "MT5 connecté" : mt5.status === "error" ? "MT5 en erreur" : "MT5 en connexion";
-  const viaSub = admin.me.group_head && u.referrer && u.referrer.telegram_id !== admin.me.telegram_id;   // v32
+  const viaSub = (admin.me.group_head || admin.me.is_owner) && u.referrer && u.referrer.telegram_id !== admin.me.telegram_id && !u.parent_id;   // v32 / v36 : nom de son admin
   const sub = [roleLabel(u) + (viaSub ? " de " + u.referrer.name : ""), (st.trades_30d ?? 0) + (st.bot_only ? " trades bot/30 j" : " trades/30 j"), u.status !== "active" ? (LABELS.status[u.status] || u.status) : mt5Txt].join(" · ");
   const tags = [];
   if (u.parent_id) tags.push(el("span", {class: "tag", text: "2e compte"}));
   else if (u.role !== "user") tags.push(el("span", {class: "tag", text: u.is_ultra ? "Ultra" : u.role === "super_admin" ? "Propriétaire" : "Admin"}));
+  if (u.paused) tags.push(el("span", {class: "tag", style: "color:var(--warn);border-color:var(--warn)", text: "En pause"}));   // v36
   const pnl = st.pnl_30d;
   const row = el("div", {class: "urow"},
     el("div", {class: "uava", text: initials(u.full_name)}),
@@ -2216,6 +2258,21 @@ function userCard(u) {
     el("button", {class: "btn ghost", text: "Lui écrire", onclick: () => writeTo(u)}),
     el("button", {class: "btn", text: "Voir ses trades", onclick: ev => showUserTrades(u, ev.currentTarget)}));
   if (acts.children.length) out.push(acts);
+  // v36 : couper ou relancer la copie de cet élève (seul un admin peut lever cette pause)
+  if (!isMe && !locked && u.status === "active" && (owner || groupHead || u.role === "user")) {
+    const paused = !!u.paused;
+    out.push(el("button", {class: paused ? "btn" : "btn ghost", style: "width:100%;margin-top:10px",
+      text: paused ? "Relancer la copie" : "Mettre en pause",
+      onclick: async ev => {
+        if (!paused && !await confirmBox(`Mettre en pause la copie de ${u.full_name || "cet élève"} ? Plus aucun nouveau trade ne sera copié chez lui. Ses positions ouvertes restent gérées jusqu'à leur TP ou SL, et il ne pourra pas relancer lui-même.`)) return;
+        haptic("light"); const b = ev.currentTarget; b.disabled = true;
+        try {
+          await post(`/admin/users/${u.telegram_id}/settings`, {admin_paused: !paused});
+          toast(paused ? "Copie relancée" : "Copie mise en pause", "good");
+          await loadAdmin();
+        } catch (e) { toast(e.message, "bad"); b.disabled = false; }
+      }}));
+  }
   // v33 : un admin (par ex. ceux d'Amin) : ouvrir ses clients
   if (u.role === "admin" && !isMe && (owner || groupHead) && adminGroup !== u.telegram_id)
     out.push(el("button", {class: "btn", style: "width:100%;margin-top:10px", text: "Voir ses clients",
